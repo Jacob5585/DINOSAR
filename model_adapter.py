@@ -27,6 +27,11 @@ def lora_config(lora_level):
             bias="none",
         )
 
+    raise ValueError(
+        f"Unsupported LORA level: {lora_level!r}. "
+        "Expected 'subtle' or 'heavy'."
+    )
+
 FPN_OUT_CHANNELS = 256
 
 def load_detection_head(model, detection_head_checkpoint_path):
@@ -242,7 +247,7 @@ def combine_backbone_detection_head(arch_type, backbone_checkpoint_path, detecti
         backbone_checkpoint_path,
         in_chans=in_chans,
         checkpoint_key=backbone_checkpoint_key,
-        lora_level=lora_level
+        lora_level=lora_level,
         **backbone_arch_kwargs
     )
 

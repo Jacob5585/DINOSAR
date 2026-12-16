@@ -8,7 +8,11 @@ from PIL import Image, ImageDraw, ImageFont
 from torch.utils.data import DataLoader
 from torchvision.transforms import functional as F
 from dataset import SARDet100KDataset, collate_fn
-from model_adapter import combine_backbone_detection_head
+from torchvision.models.detection import FasterRCNN
+# from model_adapter import combine_backbone_detection_head
+import vision_transformer as vits
+import swin_transformer as swins
+from model_adapter import ViTFeaturePyramidbackboneAdapter, SwinFeaturePyramidbackboneAdapter
 from metrics import evaluate_predictions, save_result
 
 class ToTensor(object):
@@ -16,8 +20,46 @@ class ToTensor(object):
         image = F.to_tensor(image)
         return image, target
 
+def load_full_model(model_type, head_checkpoint_path, num_classes, in_chans=1, arch=None, patch_size=None, window_size=7):
+    sd = torch.load(head_checkpoint_path, map_location="cpu", weights_only=False)
+    sd = sd.get("model", sd)
+    sd = {k.removeprefix("module."): v for k, v in sd.items()}
+
+    if not any(k.startswith("backbone.model.") for k in sd):
+        raise ValueError(
+            f"{head_checkpoint_path} has no 'backbone.model.*' keys, so it can't be used "
+            "standalone. Use combine_backbone_detection_head instead."
+        )
+
+    if model_type == "vit":
+        net = vits.__dict__[arch or "vit_small"](
+            patch_size=patch_size or 16, in_chans=in_chans
+        )
+        backbone = ViTFeaturePyramidbackboneAdapter(net)
+    elif model_type == "swin":
+        net = swins.__dict__[arch or "swin_tiny"](
+            patch_size=patch_size or 4,
+            in_chans=in_chans,
+            window_size=window_size,
+            use_dense_prediction=True,
+        )
+        backbone = SwinFeaturePyramidbackboneAdapter(net)
+    else:
+        raise ValueError(f"model_type must be 'vit' or 'swin', got {model_type!r}")
+
+    model = FasterRCNN(backbone, num_classes=num_classes)
+    model.transform.image_mean = [0.449]
+    model.transform.image_std = [0.226]
+
+    model.load_state_dict(sd, strict=True)
+
+    model.eval()
+    for p in model.parameters():
+        p.requires_grad = False
+
+    return model
+
 def save_visualizations(images, targets, outputs, label_to_category_id, output_dir, sample_rate=0.10, threshold=0.3):
-    """Draws Ground Truth (Green) and Predicted (Red) boxes on ~10% of testing images."""
     viz_dir = os.path.join(output_dir, "eval_images")
     os.makedirs(viz_dir, exist_ok=True)
 
@@ -119,13 +161,14 @@ def main():
     parser.add_argument("--num_workers", type=int, default=4)
     parser.add_argument("--score_threshold", type=float, default=0.05)
     parser.add_argument("--viz_sample_rate", type=float, default=0.10, help="Fraction of images (0.10 = 10%) to output with GT/Pred overlay.")
-    parser.add_argument('--lora_level', default=None, type=str, choices=['subtle', 'heavy'],  help='Lora config to use, subtle or heavy lora modification')
+    parser.add_argument('--lora_level', default=None, type=str, choices=['subtle', 'heavy', 'None'],  help='Lora config to use, subtle or heavy lora modification')
     args = parser.parse_args()
 
     output_dir = args.backbone_checkpoint.split('\\')[-1]
     output_dir = output_dir.split('.')[0]
     output_dir = output_dir.replace('checkpoint_', '')
-    output_dir = os.path.join("results", )
+    output_dir = output_dir + "_" + str(args.score_threshold)
+    output_dir = os.path.join("results", output_dir)
     os.makedirs(output_dir, exist_ok=True)
 
     arch = args.arch or ("vit_small" if args.model_type == "vit" else "swin_tiny")
@@ -156,17 +199,26 @@ def main():
 
     label_to_category_id = {v: k for k, v in dataset.catagory_id_to_label.items()}
 
-    model = combine_backbone_detection_head(
+    # model = combine_backbone_detection_head(
+    #     args.model_type,
+    #     args.backbone_checkpoint,
+    #     args.detection_head_checkpoint,
+    #     backbone_checkpoint_key=args.backbone_checkpoint_key,
+    #     in_chans=args.in_chans,
+    #     arch=arch,
+    #     patch_size=patch_size,
+    #     window_size=args.window_size,
+    #     num_classes=NUM_CLASSES,
+    #     lora_level=args.lora_level
+    # )
+    model = load_full_model(
         args.model_type,
-        args.backbone_checkpoint,
         args.detection_head_checkpoint,
-        backbone_checkpoint_key=args.backbone_checkpoint_key,
+        num_classes=NUM_CLASSES,
         in_chans=args.in_chans,
         arch=arch,
         patch_size=patch_size,
         window_size=args.window_size,
-        num_classes=NUM_CLASSES,
-        lora_level=args.lora_level
     )
     model.to(device)
 

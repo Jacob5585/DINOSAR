@@ -1,5 +1,5 @@
 #!/bin/bash
-torchrun --nproc_per_node=3 main_dino.py \
+torchrun --nproc_per_node=1 main_dino.py \
     --arch swin_tiny \
     --patch_size 4 \
     --window_size 7 \

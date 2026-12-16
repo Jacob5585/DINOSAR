@@ -81,9 +81,8 @@ def main():
     arch = args.arch or ("vit_small" if args.model_type == "vit" else "swin_tiny")
     patch_size = args.patch_size or (16 if args.model_type == "vit" else 4)
 
-    #device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
-    #local_rank = setup_distributed()
-    device = torch.device(f"cuda:{local_rank}")
+    device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
+    print(f"device: {device}")
 
     IMAGE_DIR = "datasets/SARDet_100K/JPEGImages/train_val"
     ANNOTATION_FILE = "datasets/SARDet_100K/Annotations/train_val.json"
@@ -94,11 +93,12 @@ def main():
     sampler = DistributedSampler(dataset, shuffle=True)
 
     data_loader = DataLoader(
-        dataset,
+        dataset, 
         batch_size=args.batch_size,
-        sampler=sampler,
-        #shuffle=True,
-        num_workers=8,
+        shuffle=True,
+        num_workers=2,
+        persistent_workers=True,
+        pin_memory=True,
         collate_fn=collate_fn
     )
 

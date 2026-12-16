@@ -8,4 +8,5 @@ output_dir_swin_scratch/*
 output_dir_swin_lora_heavy/*
 output_dir_detection_head/*
 weights/*.pth
+results/*
 __pycache__
