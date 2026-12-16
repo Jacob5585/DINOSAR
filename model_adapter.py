@@ -54,9 +54,9 @@ def extract_backbone(checkpoint, key):
         f"checkpoint (key={key!r}). Saw top-level keys: {list(state_dict.keys())[:5]}"
     )
 
-def load_model(model, backbone, lora_state):
+def load_model(model, backbone, lora_state, lora_level):
     if lora_state:
-        peft_model = get_peft_model(model, lora_config())
+        peft_model = get_peft_model(model, lora_config(lora_level))
         peft_model.load_state_dict(backbone, strict=False)
         model = peft_model.merge_and_unload()
     else:

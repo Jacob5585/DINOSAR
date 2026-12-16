@@ -4,6 +4,9 @@ import torchvision
 from torchvision.models.detection.faster_rcnn import FasterRCNN, FastRCNNPredictor
 from torchvision.transforms import functional as F
 from torch.utils.data import DataLoader
+import torch.distributed as dist
+from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.utils.data.distributed import DistributedSampler
 import argparse
 import os
 
@@ -34,10 +37,23 @@ def train_one_epoch(model, frozen_backbone, optimizer, data_loader, device, epoc
 
         total_loss += losses.item()
 
-        if (i +1) % 10 == 0:
+        if (i +1) % 10 == 0 and local_rank == 0 and local_rank == 0:
             print(f"Epoch [{epoch+1}], Step [{i+1}/{len(data_loader)}], Loss: {losses.item():.4f}")
 
-    print(f"Epoch [{epoch+1}] Complete | Avg Loss: {total_loss / len(data_loader):.4f}")
+    if local_rank == 0:
+        print(f"Epoch [{epoch+1}] Complete | Avg Loss: {total_loss / len(data_loader):.4f}")
+
+def setup_distributed():
+    # torchrun automatically injects environment variables
+    dist.init_process_group(backend="nccl")
+    local_rank = int(os.environ["LOCAL_RANK"])
+    torch.cuda.set_device(local_rank)
+    return local_rank
+
+def cleanup_distributed():
+    dist.destroy_process_group()
+
+local_rank = setup_distributed()
 
 def main():
     parser = argparse.ArgumentParser(
@@ -65,7 +81,9 @@ def main():
     arch = args.arch or ("vit_small" if args.model_type == "vit" else "swin_tiny")
     patch_size = args.patch_size or (16 if args.model_type == "vit" else 4)
 
-    device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
+    #device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
+    #local_rank = setup_distributed()
+    device = torch.device(f"cuda:{local_rank}")
 
     IMAGE_DIR = "datasets/SARDet_100K/JPEGImages/train_val"
     ANNOTATION_FILE = "datasets/SARDet_100K/Annotations/train_val.json"
@@ -73,10 +91,13 @@ def main():
     NUM_CLASSES = 7 # background + 6 catagories
 
     dataset = SARDet100KDataset(image_dir=IMAGE_DIR, annotation_file=ANNOTATION_FILE, transforms=ToTensor())
+    sampler = DistributedSampler(dataset, shuffle=True)
+
     data_loader = DataLoader(
-        dataset, 
-        batch_size=16,
-        shuffle=True,
+        dataset,
+        batch_size=args.batch_size,
+        sampler=sampler,
+        #shuffle=True,
         num_workers=8,
         collate_fn=collate_fn
     )
@@ -99,6 +120,8 @@ def main():
     model.transform.image_mean = [0.449]
     model.transform.image_std = [0.226]
     model.to(device)
+
+    model = DDP(model, device_ids=[local_rank], find_unused_parameters=True)
     
     # 4. Filter parameters to pass ONLY trainable parameters to SGD
     trainable_params = [p for p in model.parameters() if p.requires_grad]
@@ -106,12 +129,13 @@ def main():
 
     epochs = args.epochs
     for epoch in range(epochs):
+        sampler.set_epoch(epoch)
         train_one_epoch(model, frozen_adapted_backbone, optimizer, data_loader, device, epoch)
 
-    os.makedirs(os.path.dirname(OUTPUT_DIR), exist_ok=True)
-    model_arch = arch + '_lora' if 'lora' in args.backbone_checkpoint else arch + '_scratch'
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    model_arch = arch + '_lora_' + args.lora_level  if 'lora' in args.backbone_checkpoint else arch + '_scratch'
     torch.save(model.state_dict(), f"{OUTPUT_DIR}/{model_arch}_fasterrcnn_head_sardet100k.pth")
-    print("Training finished. Checkpoint saved to fasterrcnn_head_sardet100k.pth")
+    print(f"Training finished. Checkpoint saved to {OUTPUT_DIR}/{model_arch}_fasterrcnn_head_sardet100k.pth")
 
 if __name__ == "__main__":
     main()

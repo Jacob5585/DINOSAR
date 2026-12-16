@@ -255,7 +255,7 @@ def load_pretrained_weights(model, checkpoint_path):
         strict=False,
     )
 
-    print("Loaded pretrained Swin-Tiny weights.")
+    print("Loaded pretrained ViT-Small weights.")
 
     for key in msg.missing_keys:
         print("Key is missing: ", key)

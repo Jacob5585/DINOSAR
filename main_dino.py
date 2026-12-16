@@ -191,8 +191,8 @@ def train_dino(args):
             patch_size=args.patch_size,
             in_chans=args.in_chans,
             drop_path_rate=args.drop_path_rate,  # stochastic depth
-            pretrained=args.pretrained_path is not None, #args.pretrained,
-            pretrained_path="weights/" + args.pretrained_path,
+            pretrained=args.pretrained_path is not None, #Return True is not None #args.pretrained,
+            pretrained_path="weights/" + str(args.pretrained_path),
         )
         teacher = vits.__dict__[args.arch](
             patch_size=args.patch_size,
@@ -209,7 +209,7 @@ def train_dino(args):
             drop_path_rate=args.drop_path_rate,  # stochastic depth
             use_dense_prediction=args.use_dense_prediction,
             pretrained=args.pretrained_path is not None, #args.pretrained,
-            pretrained_path="weights/" + args.pretrained_path,
+            pretrained_path="weights/" + str(args.pretrained_path),
         )
         teacher = swins.__dict__[args.arch](
             patch_size=args.patch_size,
