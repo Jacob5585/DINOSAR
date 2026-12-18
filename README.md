@@ -3,6 +3,8 @@
 
 **Application of DINO in Synthetic Aperture Radar**
 
+**Presentation:** [View DINOSAR Presentation](DINOSAR_Presentation.pdf)
+
 DINOSAR adapts [DINO](https://github.com/facebookresearch/dino) self-supervised learning (SSL) to single-channel SAR object detection on [SARDet-100K](https://arxiv.org/abs/2403.06534), benchmarking **DeiT-Small** and **Swin-Tiny** backbones across scratch, subtle LoRA, and heavy LoRA configurations with a Faster R-CNN detection head.
 
 ---
